@@ -35,6 +35,19 @@ service cloud.firestore {
       match /duties/{id} { allow read, write: if isMember(hid); }
     }
 
+    // サポートチームへの問い合わせ。本人は自分の分だけ読める。返信・状態の更新はチームが Firebase コンソールで行う
+    match /supportTickets/{id} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == '受付'
+        && request.resource.data.reply == ''
+        && request.resource.data.keys().hasOnly(['kind', 'message', 'screen', 'device', 'errors', 'version', 'uid', 'householdId', 'status', 'reply', 'createdAt'])
+        && request.resource.data.message is string && request.resource.data.message.size() <= 1000
+        && request.resource.data.kind in ['使い方の質問', '不具合', 'ご要望'];
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     match /invites/{code} {
       allow get: if signedIn();
       allow list: if false;

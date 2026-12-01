@@ -1,5 +1,8 @@
 // みんなのきょう Web版。画面のしくみは試作（ブラウザ版）と同じ。データは store.js。
-import { openStore, StoreError, dayKey, nowMin, CODE_LENGTH } from './store.js';
+import { openStore, StoreError, dayKey, nowMin, CODE_LENGTH, APP_VERSION } from './store.js';
+/* 起きたエラーを覚えておき、問い合わせのときに（同意があれば）一緒に送る */
+const ERRLOG=[];const logErr=m=>{ERRLOG.push(`${new Date().toLocaleTimeString('ja-JP')} ${String(m).slice(0,200)}`);if(ERRLOG.length>10)ERRLOG.shift()};
+window.addEventListener('error',e=>logErr(e.message));window.addEventListener('unhandledrejection',e=>logErr(e.reason&&e.reason.message||e.reason));
 /* ステージ（ご本人の今の様子）。目安：日常生活自立度 ランクⅠ〜Ⅱa 程度まで。研究者の確認が必要 */
 const STAGES={
   1:{name:'ステージ1　もの忘れが気になる',self:'ご本人が自分で見て、自分で「済み」を押す',feat:['お知らせで予定を思い出す','自分で「済み」を押して記録','生活のリズムづくり']},
@@ -139,7 +142,7 @@ const STEP_NAMES=['はじめに','基本情報','カテゴリ','具体的な悩�
 
 
 
-const blank=()=>({step:-1,sub:0,basic:{},days:[],cats:[],freq:{},top:[],free:'',ovr:{},tab:'today',role:'',myName:'',selfName:'',showPack:false,editing:false,sound:false,popShown:{},lastReport:''});
+const blank=()=>({step:-1,sub:0,basic:{},days:[],cats:[],freq:{},top:[],free:'',ovr:{},tab:'today',role:'',myName:'',selfName:'',showPack:false,editing:false,sound:false,popShown:{},lastReport:'',helpFrom:-1});
 const KEY='mk-device-v1';
 let S=blank();
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object')S=Object.assign(blank(),s)}catch(e){}
@@ -244,7 +247,7 @@ function render(){
   $('prog').style.visibility=showProg?'visible':'hidden';
   if(showProg){$('progText').textContent=`${st} / 5　${STEP_NAMES[st]}`;$('progBar').style.width=(st/5*100)+'%'}
   const b=$('body'),f=$('foot');b.classList.remove('self');
-  ({'-1':sLaunch,1:s1,2:s2,3:s3,4:s4,5:s5,6:s6,7:s7,8:s8,9:s9,12:sInvite,13:sBoard,14:sReport})[st](b,f);
+  ({'-1':sLaunch,1:s1,2:s2,3:s3,4:s4,5:s5,6:s6,7:s7,8:s8,9:s9,12:sInvite,13:sBoard,14:sReport,15:sHelp})[st](b,f);
   b.scrollTop=0; save();
 }
 function go(n){S.step=n;if(n===3&&S.sub>=selCats().length)S.sub=0;if(n===14)repData=null;render()}
@@ -264,10 +267,11 @@ function sLaunch(b,f){
   </div>
   ${installBanner()}
   <p class="disc">このアプリは診断や治療をするものではありません。健康や治療について判断するときは、医師にご相談ください。</p>
-  <p class="mode">${store.mode==='local'?'お試しモード（この端末の中だけに保存）':'家族共有モード'}　<a href="guide.html">使い方（説明書）</a></p>`;
+  <p class="mode">${store.mode==='local'?'お試しモード（この端末の中だけに保存）':'家族共有モード'}　<a href="guide.html">使い方（説明書）</a>　<a href="#" id="toHelpL">困ったとき</a></p>`;
   f.innerHTML=`<p class="startnote">約3分の質問で、ご家庭に合う機能を選びます</p><button class="btn" type="button" id="n">家族として始める</button><button class="btn ghost" type="button" id="code">招待コードを入力する</button>`;
   $('n').onclick=()=>go(1);
   $('code').onclick=()=>go(7);
+  $('toHelpL').onclick=e=>{e.preventDefault();openHelp()};
 }
 
 /* 6. 完了 → 家族グループを作る */
@@ -349,6 +353,7 @@ function s8(b,f){
     <button class="linkbtn" type="button" id="toInv">家族を招待する ›</button>
     <button class="linkbtn" type="button" id="redo">困りごとを選び直す ›</button>
     <a class="linkbtn" href="guide.html" style="text-decoration:none;display:flex;align-items:center">使い方（説明書） ›</a>
+    <button class="linkbtn" type="button" id="toHelp">困ったとき・お問い合わせ ›</button>
     <button class="linkbtn" type="button" id="toSelf">ご本人の画面を見る ›</button>
     <button class="linkbtn" type="button" id="leave">この端末を家族グループから外す</button></div>
     <p class="mode">${store.mode==='local'?'お試しモード（この端末の中だけに保存）':'家族共有モード'}</p>`;
@@ -375,6 +380,7 @@ function s8(b,f){
   const ts=$('toSelf');if(ts)ts.onclick=()=>{S.role='self';go(9)};
   const ti=$('toInv');if(ti)ti.onclick=()=>go(12);
   const tr=$('toRep');if(tr)tr.onclick=()=>go(14);
+  const th=$('toHelp');if(th)th.onclick=()=>openHelp();
   const rb=$('repBan');if(rb)rb.onclick=()=>go(14);
   const tb=$('toBoard');if(tb)tb.onclick=()=>{unlockSound();go(13)};
   const rd=$('redo');if(rd)rd.onclick=()=>{loadAnswers(H.answers);S.selfName=H.selfName||S.selfName;S.editing=true;S.sub=0;go(1)};
@@ -518,6 +524,64 @@ function sReport(b,f){
   const dm=$('demo');if(dm)dm.onclick=async()=>{await store.fillDemo(30);loadReport()};
 }
 
+/* ---------- 15. 困ったとき（自分で確かめる・よくある質問・サポートチームへ連絡） ---------- */
+let helpTickets=null, helpSent=null, helpKind='';
+function openHelp(){S.helpFrom=S.step;helpTickets=null;helpSent=null;go(15)}
+function diag(){
+  const ios=isIOS(), sa=isStandalone();
+  return [
+    ['データの保存先', store.mode==='local'?'お試しモード（この端末だけ。家族と共有されません）':'家族共有モード', store.mode!=='local','お試しモードのときは、アプリの管理者に連絡してください。'],
+    ['インターネット', navigator.onLine?'つながっています':'つながっていません', navigator.onLine,'電波のよい場所か、Wi-Fi につないでから開き直してください。'],
+    ['ホーム画面から開いているか', sa?'はい':'いいえ（ブラウザで開いています）', sa||!ios,'Safari の共有ボタン →「ホーム画面に追加」で追加し、アイコンから開いてください。ブラウザのままだと家族グループと別になります。'],
+    ['家族グループ', H?`参加しています（${(H.members||[]).length}人）`:'まだ参加していません', !!H,'「家族として始める」か「招待コードを入力する」から始めてください。'],
+    ['音と声（置き型ボード）', S.sound?'オン':'オフ', true,'置き型ボードで音を出すには、画面下の「音と声をオンにする」を一度押してください。'],
+    ['アプリの版', APP_VERSION, true,''],
+  ];
+}
+const FAQ=[
+  ['家族グループが消えた','ホーム画面のアイコンを消した、ブラウザのデータを消した、またはブラウザで開いた可能性があります。家族に新しい招待コードを作ってもらい、もう一度参加してください。記録は家族グループに残っています。'],
+  ['招待コードが使えない','8けたすべて入っているか確かめてください。コードは24時間で使えなくなります。期限が切れたら、家族に新しいコードを作ってもらってください。'],
+  ['ほかの家族の「済み」が出てこない','インターネットにつながっているか確かめて、アプリを一度閉じて開き直してください。'],
+  ['お知らせが来ない','この Web 版は、アプリを閉じているとお知らせが届きません。ご本人のそばに「置き型ボード」を開いたまま置くと、時刻に声と画面で知らせます。'],
+  ['置き型ボードの音が出ない','画面下の「音と声をオンにする」を押してください。端末の消音（マナーモード）と音量も確かめてください。'],
+  ['ステージを変えたい','家族のホームの「困りごとを選び直す」で、「ご本人の今の様子」を選び直してください。'],
+];
+async function loadTickets(){try{helpTickets=await store.myTickets()}catch(e){helpTickets=[]}if(S.step===15)render()}
+function sHelp(b,f){
+  if(helpTickets===null){helpTickets=[];loadTickets()}
+  const d=diag();
+  b.innerHTML=`<h2 class="h">${ph('困ったとき')}</h2>
+  <div class="sect">1. 自分で確かめる</div>
+  <div class="diag">${d.map(([k,v,ok,fix])=>`<div class="drow2 ${ok?'':'ng'}"><span class="dk">${ok?'✓':'！'}</span><div><b>${k}</b><span>${esc(v)}</span>${!ok&&fix?`<em>${fix}</em>`:''}</div></div>`).join('')}</div>
+  <div class="sect">2. よくある質問</div>
+  <div class="faq">${FAQ.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>
+  <div class="sect">3. サポートチームに連絡する</div>
+  ${helpSent?`<div class="banner"><b>受け付けました（受付番号 ${helpSent.no}）</b>${helpSent.sent?'サポートチームが確認して、この画面の「これまでのお問い合わせ」に返信します。':'お試しモードのため、サポートチームには送信されていません。'}</div>`:`
+  <div class="chips">${['使い方の質問','不具合','ご要望'].map(k=>`<button class="chip" type="button" data-kd="${k}" aria-pressed="${helpKind===k}">${k}</button>`).join('')}</div>
+  <label class="field"><span>どの画面で、何が起きましたか</span><textarea id="hMsg" maxlength="1000" placeholder="例：家族のホームで「済みにする」を押しても変わらない"></textarea></label>
+  <label class="consent"><input type="checkbox" id="hDev" checked> 端末の情報と、最近のエラーの記録を一緒に送る（原因を調べるために使います）</label>
+  <p class="hint">お名前・病名・おくすりの名前などは書かないでください。家族グループの記録は送られません。</p>
+  <p class="err" id="hErr" hidden></p>`}
+  <div class="sect">これまでのお問い合わせ</div>
+  <div class="tickets">${helpTickets.length?helpTickets.map(t=>`<div class="tk"><div class="tkh"><b>受付番号 ${esc(t.no)}</b><span class="pill2">${esc(t.status||'受付')}</span></div><span>${esc(t.kind)}：${esc(String(t.message).slice(0,60))}${String(t.message).length>60?'…':''}</span>${t.reply?`<div class="tkr"><b>サポートチームより</b>${esc(t.reply)}</div>`:''}</div>`).join(''):'<p class="hint">まだありません</p>'}</div>`;
+  f.innerHTML=helpSent?`<button class="btn" type="button" id="hBack">もどる</button>`:`<button class="btn" type="button" id="hSend">送る</button>`;
+  b.querySelectorAll('[data-kd]').forEach(el=>el.onclick=()=>{helpKind=el.dataset.kd;const e=$('hErr');if(e)e.hidden=true;b.querySelectorAll('[data-kd]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.kd===helpKind))});
+  if(helpSent)setTimeout(()=>{const bn=b.querySelector('.banner');if(bn)bn.scrollIntoView({block:'center'})},0);
+  const hb=$('hBack');if(hb)hb.onclick=()=>go(S.helpFrom??-1);
+  const hs=$('hSend');if(hs)hs.onclick=async()=>{
+    const msg=$('hMsg').value.trim(),e=$('hErr');e.hidden=true;
+    if(!helpKind){e.textContent='「使い方の質問」「不具合」「ご要望」から選んでください。';e.hidden=false;return}
+    if(msg.length<5){e.textContent='何が起きたかを、もう少しくわしく書いてください。';e.hidden=false;return}
+    const withDev=$('hDev').checked;hs.disabled=true;hs.textContent='送っています…';
+    try{
+      helpSent=await store.sendTicket({kind:helpKind,message:msg,screen:String(S.helpFrom),version:APP_VERSION,
+        device:withDev?`${navigator.userAgent} / ${isStandalone()?'ホーム画面':'ブラウザ'} / ${store.mode} / ${navigator.onLine?'online':'offline'} / stage${H?stageOf(H.answers?.basic):'-'}`:'',
+        errors:withDev?ERRLOG.join(' | '):''});
+      helpKind='';helpTickets=null;render();
+    }catch(err){logErr(err&&err.message);e.textContent='送れませんでした。インターネットにつながっているか確かめて、もう一度お試しください。';e.hidden=false;hs.disabled=false;hs.textContent='送る'}
+  };
+}
+
 /* 戻るボタン */
 $('backBtn').onclick=()=>{
   if(S.step===3&&S.sub>0){S.sub--;render();return}
@@ -526,6 +590,7 @@ $('backBtn').onclick=()=>{
   if(S.step===1&&S.editing){S.editing=false;go(8);return}
   if(S.step===1||S.step===7){go(-1);return}
   if(S.step===12||S.step===14){go(8);return}
+  if(S.step===15){go(S.helpFrom??-1);return}
   go(Math.max(-1,S.step-1));
 };
 
@@ -544,7 +609,7 @@ function splash(){
   H=store.household;
   store.onChange(h=>{H=h;if(S.step===8||S.step===9||S.step===12||S.step===13){const b=$('body'),y=b.scrollTop;render();b.scrollTop=y}});
   if(H&&S.role&&S.step<8&&!S.editing)S.step=S.role==='self'?9:8;
-  if(!H&&S.step>=8)S.step=-1;
+  if(!H&&S.step>=8&&S.step!==15)S.step=-1;
   render();
   setInterval(()=>{if(S.step===8||S.step===9||S.step===13){const b=$('body'),y=b.scrollTop;render();b.scrollTop=y}},60000);
   if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

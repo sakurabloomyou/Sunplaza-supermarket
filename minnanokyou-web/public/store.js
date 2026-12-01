@@ -11,6 +11,10 @@ export const CODE_LENGTH = 8;
 const INVITE_HOURS = 24;
 
 export class StoreError extends Error {}
+export const APP_VERSION = '0.6.0（2026年12月1日）';
+const TICKET_KEYS = ['kind', 'message', 'screen', 'device', 'errors', 'version'];
+const cleanTicket = t => Object.fromEntries(TICKET_KEYS.map(k => [k, String(t[k] ?? '').slice(0, k === 'message' ? 1000 : 1500)]));
+const ticketNo = id => id.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase();
 
 /** 今日を含む直近 n 日の dayKey（古い順） */
 export function lastDays(n, from = new Date()) {
@@ -101,6 +105,15 @@ class LocalStore {
     this._save();
   }
   async leave() { this.data = null; try { localStorage.removeItem('mk-local'); } catch {} this._save(); }
+  /** お試しモード：問い合わせはこの端末に保存するだけ（サポートチームには届かない） */
+  async sendTicket(t) {
+    let list = []; try { list = JSON.parse(localStorage.getItem('mk-tickets') || '[]'); } catch {}
+    const id = 'L' + Date.now().toString(36);
+    list.push({ id, no: ticketNo(id), ...cleanTicket(t), status: '受付（お試しモードのため送信されていません）', reply: '', at: Date.now() });
+    try { localStorage.setItem('mk-tickets', JSON.stringify(list)); } catch {}
+    return { id, no: ticketNo(id), sent: false };
+  }
+  async myTickets() { try { return JSON.parse(localStorage.getItem('mk-tickets') || '[]').reverse(); } catch { return []; } }
 }
 
 /* ---------------- Firebase（家族で共有） ---------------- */
@@ -193,6 +206,19 @@ class FirebaseStore {
   async togglePack(key) {
     const F = this.F, cur = !!this.state?.today?.pack?.[key];
     await F.setDoc(this._day(), { pack: { [key]: !cur } }, { merge: true });
+  }
+  /** サポートチームへの問い合わせ（supportTickets）。家族グループに入っていなくても送れる */
+  async sendTicket(t) {
+    const F = this.F;
+    const ref = await F.addDoc(F.collection(this.db, 'supportTickets'), {
+      ...cleanTicket(t), uid: this.uid, householdId: this.hid || '', status: '受付', reply: '', createdAt: F.serverTimestamp() });
+    return { id: ref.id, no: ticketNo(ref.id), sent: true };
+  }
+  async myTickets() {
+    const F = this.F;
+    const q = await F.getDocs(F.query(F.collection(this.db, 'supportTickets'), F.where('uid', '==', this.uid)));
+    return q.docs.map(d => ({ id: d.id, no: ticketNo(d.id), ...d.data(), at: d.data().createdAt?.toMillis?.() || 0 }))
+      .sort((a, b) => b.at - a.at);
   }
   async getHistory(n) {
     const F = this.F, want = new Set(lastDays(n));
