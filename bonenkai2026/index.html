@@ -221,7 +221,7 @@ footer .ground{margin-bottom:18px}
   <div id="askWrap" hidden>
     <p class="ask-ttl">まずはこれだけ、お願い！</p>
     <div class="ask">
-      <p>「2026個人的大ニュース」を1つ教えてね。当日のクイズに使います。<br>締切：12月27日（日）</p>
+      <p>「2026個人的大ニュース」を1つ教えてね。当日のクイズに使います。<br>締切：12月29日（火）</p>
       <div id="askAction"></div>
     </div>
   </div>
@@ -385,7 +385,7 @@ function jstDate(d){return new Date(d.getTime()+9*36e5).toISOString().slice(0,10
 (function(){
   const now=new Date(), today=jstDate(now), PARTY='2026-12-30';
   const daysLeft=Math.round((Date.parse(PARTY)-Date.parse(today))/864e5);
-  if(now < new Date('2026-12-28T00:00:00+09:00')){
+  if(now < new Date('2026-12-30T00:00:00+09:00')){
     $('#askWrap').hidden=false;
     $('#askAction').innerHTML = FORM_URL
       ? `<p class="hand" style="margin:0;font-size:17px"><a href="${esc(FORM_URL)}" target="_blank" rel="noopener" style="font-weight:700">こちら</a>から答えてね</p>`

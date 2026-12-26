@@ -27,12 +27,17 @@ function doGet() {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+/* ---------- 締切 ---------- */
+var DEADLINE_TEXT = '12月29日（火）23:59';                    // フォームに出す締切
+var CLOSE_AT = new Date('2026-12-30T00:00:00+09:00');        // この日時（日本時間）に自動で受付終了
+var CLOSED_MSG = '回答の受付は12月29日で締め切りました。当日のクイズをお楽しみに！';
+
 /* ---------- アンケートの文言 ---------- */
 var FORM_TITLE = '【ガールズ忘年会2026】事前アンケート';
 var FORM_DESC =
   '12/30のガールズ忘年会 with ボーイズで「この大ニュース、誰の？」クイズを出題します。\n' +
   '名前は伏せて出題するので、正直に・ちょっと盛って書いてください！\n' +
-  '【回答締切】12月27日（日）23:59\n' +
+  '【回答締切】' + DEADLINE_TEXT + '\n' +
   '※回答は幹事以外には当日まで見えません。';
 var Q_NAME = 'あなたのお名前';
 var Q_NEWS = '2026個人的大ニュース';
@@ -58,14 +63,11 @@ function setupForm() {
   form.addParagraphTextItem().setTitle(Q_NEWS).setHelpText(Q_NEWS_HELP).setRequired(true);
   form.addParagraphTextItem().setTitle(Q_EPI).setHelpText(Q_EPI_HELP).setRequired(false);
   form.setDestination(FormApp.DestinationType.SPREADSHEET, ss.getId());
-  form.setCustomClosedFormMessage('回答の受付は12月27日で締め切りました。当日のクイズをお楽しみに！');
+  form.setCustomClosedFormMessage(CLOSED_MSG);
 
-  // 締切：12/28 0:00（日本時間）に自動で回答受付を終了
+  // 締切（CLOSE_AT）に自動で回答受付を終了
   PropertiesService.getScriptProperties().setProperty('FORM_ID', form.getId());
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'closeForm') ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger('closeForm').timeBased().at(new Date('2026-12-28T00:00:00+09:00')).create();
+  scheduleClose_();
 
   Logger.log('回答用URL: ' + form.getPublishedUrl());
   Logger.log('編集用URL: ' + form.getEditUrl());
@@ -82,14 +84,26 @@ function updateForm() {
   var form = FormApp.openById(id);
   form.setTitle(FORM_TITLE);
   form.setDescription(FORM_DESC);
-  var done = [];
+  form.setCustomClosedFormMessage(CLOSED_MSG);
+  form.setAcceptingResponses(true);   // 締切を延ばしたときのために受付を再開
+  scheduleClose_();
+  var done = ['締切（' + DEADLINE_TEXT + '）'];
   form.getItems().forEach(function (it) {
     var t = it.getTitle();
     if (Q_NEWS_ALIASES.indexOf(t) >= 0) { it.asParagraphTextItem().setTitle(Q_NEWS).setHelpText(Q_NEWS_HELP); done.push('大ニュース'); }
     else if (t === Q_EPI) { it.asParagraphTextItem().setHelpText(Q_EPI_HELP); done.push('エピソード'); }
   });
   Logger.log('更新しました：タイトル・説明文・' + done.join('・'));
+  Logger.log('自動で締め切る日時：' + CLOSE_AT);
   return done;
+}
+
+/** 締切の予約（トリガー）を CLOSE_AT に入れ直す。古い予約は消す。 */
+function scheduleClose_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'closeForm') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('closeForm').timeBased().at(CLOSE_AT).create();
 }
 
 /** 回答受付を終了（締切トリガーから自動実行。手動実行でも可） */
